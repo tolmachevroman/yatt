@@ -6,9 +6,14 @@
 
 import { launchChrome, getSessionContext, closeChrome } from "./chrome-session";
 import * as phone from "./adb";
-import { type TestResult, type TestStep, writeAndOpenReport } from "./report";
+import {
+  type TestResult,
+  type TestStep,
+  writeAndOpenReport,
+  cleanArtifacts,
+} from "./report";
 
-const STATUS_TEXT = "Working on cross-platform testing";
+const STATUS_TEXT = `Testing at ${new Date().toLocaleTimeString()}`;
 const RECORDING_PATH = "e2e/recording-status.mp4";
 
 const result: TestResult = {
@@ -24,7 +29,30 @@ function step(name: string): TestStep {
   return s;
 }
 
+async function openStatusDialog(page: import("playwright").Page) {
+  const setBtn = page.locator("button:has-text('Set status')").first();
+  const statusArea = page
+    .locator(
+      "[data-team-hovercards-enabled] .user-status-container button, .js-user-status-container button"
+    )
+    .first();
+  if ((await setBtn.count()) > 0 && (await setBtn.boundingBox())) {
+    await setBtn.click();
+  } else if ((await statusArea.count()) > 0) {
+    await statusArea.click();
+  } else {
+    await page
+      .locator("button")
+      .filter({ hasText: /status/i })
+      .first()
+      .click();
+  }
+  await page.waitForTimeout(2000);
+}
+
 async function main() {
+  cleanArtifacts();
+
   // --- Device check ---
   const s0 = step("Android device connected");
   const devices = phone.listDevices();
@@ -51,7 +79,7 @@ async function main() {
   s2.status = "pass";
   s2.duration = Date.now() - t;
 
-  // --- Open profile & set status ---
+  // --- Open profile ---
   const s3 = step("Open GitHub profile page");
   t = Date.now();
   await page.goto("https://github.com/tolmachevroman", {
@@ -62,26 +90,10 @@ async function main() {
   s3.status = "pass";
   s3.duration = Date.now() - t;
 
+  // --- Open status dialog and set new status ---
   const s4 = step("Open status dialog");
   t = Date.now();
-  const setBtn = page.locator("button:has-text('Set status')").first();
-  const statusArea = page
-    .locator(
-      "[data-team-hovercards-enabled] .user-status-container button, .js-user-status-container button"
-    )
-    .first();
-  if ((await setBtn.count()) > 0 && (await setBtn.boundingBox())) {
-    await setBtn.click();
-  } else if ((await statusArea.count()) > 0) {
-    await statusArea.click();
-  } else {
-    await page
-      .locator("button")
-      .filter({ hasText: /status/i })
-      .first()
-      .click();
-  }
-  await page.waitForTimeout(2000);
+  await openStatusDialog(page);
   s4.status = "pass";
   s4.duration = Date.now() - t;
 
@@ -100,61 +112,58 @@ async function main() {
   s5.duration = Date.now() - t;
 
   // --- Verify on web ---
-  const s6 = step("Verify status on web profile");
+  const s7 = step("Verify status on web profile");
   t = Date.now();
   await page.reload({ waitUntil: "domcontentloaded", timeout: 15000 });
   await page.waitForTimeout(2000);
   await page.screenshot({ path: "e2e/web-profile-status.png" });
   const webStatusOk = (await page.locator(`text=${STATUS_TEXT}`).count()) > 0;
-  s6.status = webStatusOk ? "pass" : "fail";
-  s6.detail = webStatusOk
+  s7.status = webStatusOk ? "pass" : "fail";
+  s7.detail = webStatusOk
     ? `"${STATUS_TEXT}" found on profile page`
     : "Status text not found on web profile";
-  s6.screenshot = "e2e/web-profile-status.png";
-  s6.duration = Date.now() - t;
+  s7.screenshot = "e2e/web-profile-status.png";
+  s7.duration = Date.now() - t;
 
   // --- Verify on Android ---
-  const s7 = step("Open profile on Android");
+  const s8 = step("Open profile on Android");
   t = Date.now();
   phone.openUrl("https://github.com/tolmachevroman");
   await phone.wait(8000);
-  s7.status = "pass";
-  s7.duration = Date.now() - t;
+  s8.status = "pass";
+  s8.duration = Date.now() - t;
 
-  const s8 = step("Verify status text on phone screen");
+  const s9 = step("Verify status text on phone screen");
   t = Date.now();
   const foundStatus = await phone.waitForText(STATUS_TEXT, 15000);
-  const screenshotApp = "e2e/android-profile-status.png";
-  phone.screenshot(screenshotApp);
-  s8.status = foundStatus ? "pass" : "fail";
-  s8.detail = foundStatus
+  phone.screenshot("e2e/android-profile-status.png");
+  s9.status = foundStatus ? "pass" : "fail";
+  s9.detail = foundStatus
     ? `"${STATUS_TEXT}" found in UI hierarchy`
     : "Status text not found on phone screen";
-  s8.screenshot = screenshotApp;
-  s8.duration = Date.now() - t;
+  s9.screenshot = "e2e/android-profile-status.png";
+  s9.duration = Date.now() - t;
 
   await phone.wait(3000);
 
-  // --- Cleanup ---
-  const s9 = step("Clear status");
+  // --- Cleanup: clear status ---
+  const s10 = step("Clear status");
   try {
     await page.goto("https://github.com/tolmachevroman", {
       waitUntil: "domcontentloaded",
       timeout: 15000,
     });
     await page.waitForTimeout(2000);
-    const statusBtn = page.locator(`text=${STATUS_TEXT}`).first();
-    await statusBtn.click({ timeout: 5000 });
-    await page.waitForTimeout(1000);
+    await openStatusDialog(page);
     const clearBtn = page.locator('button:has-text("Clear status")');
     if ((await clearBtn.count()) > 0) {
       await clearBtn.click();
       await page.waitForTimeout(1000);
     }
-    s9.status = "pass";
+    s10.status = "pass";
   } catch {
-    s9.status = "skip";
-    s9.detail = "Could not clear automatically — clear manually on GitHub";
+    s10.status = "skip";
+    s10.detail = "Could not clear automatically — clear manually on GitHub";
   }
 
   // --- Finalize ---
@@ -176,7 +185,6 @@ main().catch((err) => {
   phone.stopScreenRecord();
   closeChrome();
   result.finishedAt = new Date();
-  // Add the crash as a failed step
   result.steps.push({
     name: "Unexpected error",
     status: "fail",

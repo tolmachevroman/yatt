@@ -3,9 +3,9 @@
  * Opens it automatically in the default browser.
  */
 
-import { writeFileSync, readFileSync, existsSync } from "fs";
+import { writeFileSync, readFileSync, existsSync, readdirSync, unlinkSync } from "fs";
 import { execSync } from "child_process";
-import { resolve } from "path";
+import { resolve, join } from "path";
 
 export interface TestStep {
   name: string;
@@ -53,8 +53,9 @@ export function generateReport(result: TestResult): string {
       const screenshotHtml = step.screenshot
         ? (() => {
             const b64 = imageToBase64(step.screenshot);
+            const absPath = resolve(step.screenshot);
             return b64
-              ? `<div class="screenshot"><img src="${b64}" alt="${step.name}" /></div>`
+              ? `<div class="screenshot"><a href="file://${absPath}" target="_blank"><img src="${b64}" alt="${step.name}" /></a></div>`
               : "";
           })()
         : "";
@@ -106,8 +107,10 @@ export function generateReport(result: TestResult): string {
     .step-name { font-weight: 500; flex: 1; }
     .duration { font-size: 0.75rem; color: #94a3b8; }
     .step-detail { margin-top: 0.5rem; font-size: 0.85rem; color: #94a3b8; word-break: break-all; }
-    .screenshot { margin-top: 0.75rem; }
-    .screenshot img { max-width: 300px; border-radius: 8px; border: 1px solid #334155; }
+    .screenshot { margin-top: 0.75rem; text-align: center; }
+    .screenshot a { display: inline-block; cursor: zoom-in; }
+    .screenshot img { max-width: 300px; border-radius: 8px; border: 1px solid #334155; transition: transform 0.2s; }
+    .screenshot img:hover { transform: scale(1.05); }
     .recording { margin-top: 2rem; }
     .recording h3 { margin-bottom: 0.5rem; }
     .recording video { border-radius: 8px; border: 1px solid #334155; }
@@ -145,6 +148,16 @@ export function generateReport(result: TestResult): string {
   </div>
 </body>
 </html>`;
+}
+
+/** Remove previous test artifacts (screenshots, recordings, report) from e2e/. */
+export function cleanArtifacts(): void {
+  const dir = resolve("e2e");
+  for (const file of readdirSync(dir)) {
+    if (file.endsWith(".png") || file.endsWith(".mp4") || file === "report.html") {
+      unlinkSync(join(dir, file));
+    }
+  }
 }
 
 export function writeAndOpenReport(result: TestResult): void {

@@ -131,19 +131,41 @@ export async function waitForText(
 
 let scrcpyProcess: ChildProcess | null = null;
 
+function getScreenWidth(): number {
+  try {
+    // macOS: parse resolution from system_profiler, divide by 2 for Retina logical pixels
+    const out = execSync("system_profiler SPDisplaysDataType", {
+      encoding: "utf-8",
+    });
+    const match = out.match(/Resolution:\s+(\d+)\s*x\s*(\d+)/);
+    if (match) {
+      const physicalWidth = parseInt(match[1], 10);
+      // Retina displays report physical pixels; logical is roughly half
+      return physicalWidth > 3000 ? Math.round(physicalWidth / 2) : physicalWidth;
+    }
+  } catch {
+    // ignore
+  }
+  return 1920; // safe fallback
+}
+
 /**
  * Start screen mirroring + recording using scrcpy.
- * Opens a mirror window on your Mac and records to the given file.
+ * Positions the window on the right edge of the screen.
  */
 export function startScreenRecord(outputPath: string): void {
+  const screenWidth = getScreenWidth();
+  // Place the window at ~80% from the left, leaving room for the phone mirror
+  const windowX = Math.round(screenWidth * 0.75);
+
   scrcpyProcess = spawn(
     "scrcpy",
     [
       "--record", outputPath,
       "--no-audio",
       "--always-on-top",
-      "--window-x", "1200",
-      "--window-y", "100",
+      "--window-x", String(windowX),
+      "--window-y", "50",
     ],
     { stdio: "ignore" }
   );
