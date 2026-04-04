@@ -1,107 +1,72 @@
 # YATT - Yet Another Testing Tool
 
-DPC Integration Testing MVP - A Next.js-based control dashboard for Android DPC integration testing.
+Cross-platform integration testing that bridges a desktop Chrome session with a physical Android device via ADB. Set something on the web, verify it appeared on the phone — automatically.
 
-## DPC Integration Testing - MVP Notes
+## How it works
 
-### Context
-Mobile team needs nightly-style integration coverage where actions in web app eventually affect Android DPC behavior (enrollment, policies, device actions).
+1. **Playwright** connects to a cloned copy of your real Chrome profile (preserving logins, cookies, 2FA sessions) via CDP.
+2. **ADB** interacts with a connected Android phone — opens URLs, launches apps, reads on-screen text via `uiautomator`.
+3. **scrcpy** mirrors the phone screen (always-on-top, positioned to the right) and records video.
+4. An **HTML report** is generated with pass/fail per step, embedded screenshots, and a link to the recording — then opened automatically.
 
-### Key constraints
-- Frontend/backend team bandwidth for dedicated API test suite is limited.
-- 2FA is enforced for login/actions.
-- Team is cross-platform (macOS + Windows).
-- Destructive actions (wipe/reboot/password reset) should not run in PR checks.
+No web server, no React UI, no backend — just standalone TypeScript scripts orchestrating Chrome + phone from the terminal.
 
-### Recommendation summary
-- Use **nightly local/runner-based E2E** first (not PR CI).
-- Drive web interactions with browser automation and verify device-side results via ADB/log checks.
-- Keep destructive flows in a separate nightly lane/manual gate.
+## Prerequisites
 
-### Additional observations from discussion
-- QA expectation should be explicit per action:
-  - `LOCK_DEVICE`: lock immediately, no credential change.
-  - `RESET_PASSCODE_DEVICE`: after successful reset, lock immediately, and unlock should require the backend-provided password.
-  - `REBOOT_DEVICE`: command is async; success is inferred from device reconnect + post-boot check-in.
-  - `ERASE_DEVICE`: destructive; must run in isolated lane/device and validate re-enrollment lifecycle separately.
-- For password reset on modern Android, token activation/credential-confirmation state can block immediate reset.
-- If token activation is pending, the test flow should surface an actionable prompt (or explicit step), not silently fail.
-- For nightly reliability, prefer deterministic checks (state/log assertions) over pure visual/UI checks.
+- **Node.js** >= 18
+- **Google Chrome** installed with an active logged-in session
+- **Android phone** connected via USB with USB debugging enabled
+- **ADB** (`brew install --cask android-platform-tools`)
+- **scrcpy** (`brew install scrcpy`) — for screen mirroring and recording
 
-### 2FA guidance
-- Preferred: test account with TOTP secret stored securely (Vault/1Password Secrets Automation), generate code in script.
-- Avoid: OCR/tap automation inside authenticator app (fragile and policy-risky).
-- If forced initially, support manual confirmation pause in script (human-in-the-loop), then automate rest.
-
-### About full phone+browser automation on QA laptops
-- Technically possible to automate browser plus connected phone controls from a QA laptop.
-- Practical caveat: high fragility and maintenance cost if authenticator app interactions are automated directly.
-- Better compromise for MVP: automate browser + ADB verification, and keep 2FA as TOTP generation or a manual checkpoint.
-
-### Next.js + physical phone integration (important)
-- A `Next.js` app can serve as a **control dashboard**, but it should **not directly control the phone from browser code**.
-- Real phone automation should run in a backend/agent process on the host machine using ADB/Appium.
-- Recommended architecture:
-  1. **Next.js UI**: start/stop tests, configure scenarios, view artifacts.
-  2. **Next.js API routes / backend service**: queue and orchestrate jobs.
-  3. **Runner agent** (Node/Python): executes Playwright + ADB/Appium steps.
-  4. **Physical device** connected via USB/TCP ADB to the runner host.
-- Why: browser-only device control is limited/unreliable for robust automation.
-
-### MVP tech stack (cross-platform)
-1. **Node.js + TypeScript** as orchestrator runtime.
-2. **Playwright** for web UI automation.
-3. **ADB CLI** for Android verification/actions (`adb shell`, `logcat`, package/activity checks).
-4. Optional for deeper phone UI automation: **Appium** (UiAutomator2 driver).
-5. **Allure** or JUnit reports + archived logs/screenshots/videos.
-
-### Why this stack
-- Works on Windows and macOS.
-- Mature ecosystem and easy onboarding for QA/dev.
-- Can start simple (Playwright + ADB) and add Appium only when needed.
-
-### Suggested MVP flow
-1. Open web app, login (with TOTP/manual 2FA checkpoint).
-2. Trigger one device action (start with LOCK_DEVICE).
-3. Verify on phone via ADB/logcat that action was received and applied.
-4. Collect artifacts (browser trace, logcat snippet, timestamps, jobUid correlation).
-
-### Nightly rollout (phased)
-- Phase 1: enrollment + policy change + LOCK_DEVICE.
-- Phase 2: RESET_PASSCODE_DEVICE + REBOOT_DEVICE.
-- Phase 3: ERASE_DEVICE + post-wipe re-enrollment validation.
-
-### Operational notes
-- Use dedicated test devices and stable USB ports.
-- One device per runner process to reduce flakiness.
-- Add retries only for transport/timeouts, not for logic assertions.
-- Maintain a single high-signal daily report for QA.
-
-## Getting Started
-
-First, run the development server:
+## Quick start
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm test
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+This runs the status test: sets a GitHub profile status in Chrome, then verifies it appears on the phone. A report opens in your browser when done.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## What the test does
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Detects your GitHub username from the logged-in session
+2. Launches a separate Chrome instance with your cloned profile
+3. Opens your GitHub profile and sets a status message
+4. Verifies the status appears on the web profile
+5. Opens the same profile URL on the Android phone
+6. Reads the phone's UI hierarchy to assert the status text is visible
+7. Clears the status and generates an HTML report
 
-## Learn More
+## Project structure
 
-To learn more about Next.js, take a look at the following resources:
+```
+e2e/
+  chrome-session.ts   # Chrome launch + Playwright CDP connection
+  adb.ts              # ADB helpers: apps, URLs, tap/swipe, screenshots, UI text search, scrcpy
+  status-test.ts      # Main integration test
+  report.ts           # HTML report generator with embedded screenshots
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Key design decisions
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- **Cloned profile**: Chrome is launched with a copy of your user data dir so your main browser stays open and untouched.
+- **No deep links**: Verification uses `uiautomator dump` to read actual text on the phone screen, not intent-based assertions.
+- **Dynamic screen positioning**: scrcpy window placement adapts to your screen resolution.
+- **Artifact cleanup**: previous screenshots, recordings, and reports are deleted at the start of each run.
+- **No hardcoded usernames**: the test auto-detects the logged-in GitHub user.
+
+## 2FA guidance
+
+- The cloned Chrome profile preserves your session cookies, so 2FA-protected sites work without re-authentication.
+- For test accounts, prefer TOTP secrets stored securely and generated in-script.
+- Avoid automating authenticator app interactions directly (fragile and policy-risky).
+
+## Adding new tests
+
+Create a new file in `e2e/` following the pattern in `status-test.ts`:
+
+1. Import `chrome-session`, `adb`, and `report` modules
+2. Define steps with `step()` — each gets a name, status, optional screenshot and duration
+3. Use `phone.waitForText("expected text")` to assert on-screen content
+4. Call `writeAndOpenReport(result)` at the end
