@@ -79,16 +79,45 @@ async function main() {
   s2.status = "pass";
   s2.duration = Date.now() - t;
 
-  // --- Open profile ---
-  const s3 = step("Open GitHub profile page");
+  // --- Detect GitHub username ---
+  const s3 = step("Detect GitHub username");
   t = Date.now();
-  await page.goto("https://github.com/tolmachevroman", {
+  await page.goto("https://github.com", {
+    waitUntil: "domcontentloaded",
+    timeout: 15000,
+  });
+  await page.waitForTimeout(2000);
+  const username = await page.evaluate(() => {
+    const meta = document.querySelector('meta[name="user-login"]');
+    if (meta) return meta.getAttribute("content");
+    const avatar = document.querySelector("img[alt*='@']");
+    if (avatar) {
+      const alt = avatar.getAttribute("alt") || "";
+      return alt.replace("@", "");
+    }
+    return null;
+  });
+  if (!username) {
+    s3.status = "fail";
+    s3.detail = "Could not detect GitHub username — are you logged in?";
+    throw new Error("Not logged into GitHub");
+  }
+  s3.status = "pass";
+  s3.detail = `Logged in as ${username}`;
+  s3.duration = Date.now() - t;
+
+  const profileUrl = `https://github.com/${username}`;
+
+  // --- Open profile ---
+  const s3b = step("Open GitHub profile page");
+  t = Date.now();
+  await page.goto(profileUrl, {
     waitUntil: "domcontentloaded",
     timeout: 15000,
   });
   await page.waitForTimeout(3000);
-  s3.status = "pass";
-  s3.duration = Date.now() - t;
+  s3b.status = "pass";
+  s3b.duration = Date.now() - t;
 
   // --- Open status dialog and set new status ---
   const s4 = step("Open status dialog");
@@ -128,7 +157,7 @@ async function main() {
   // --- Verify on Android ---
   const s8 = step("Open profile on Android");
   t = Date.now();
-  phone.openUrl("https://github.com/tolmachevroman");
+  phone.openUrl(profileUrl);
   await phone.wait(8000);
   s8.status = "pass";
   s8.duration = Date.now() - t;
@@ -149,7 +178,7 @@ async function main() {
   // --- Cleanup: clear status ---
   const s10 = step("Clear status");
   try {
-    await page.goto("https://github.com/tolmachevroman", {
+    await page.goto(profileUrl, {
       waitUntil: "domcontentloaded",
       timeout: 15000,
     });
