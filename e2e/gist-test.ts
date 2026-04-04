@@ -1,135 +1,133 @@
 /**
- * Integration test: Create a GitHub Gist in Chrome, verify it in the GitHub Android app.
+ * Integration test: Create a GitHub Gist in Chrome, verify it on the Android phone.
  *
  * Run: npx tsx e2e/gist-test.ts
  */
 
 import { launchChrome, getSessionContext, closeChrome } from "./chrome-session";
 import * as phone from "./adb";
+import { type TestResult, type TestStep, writeAndOpenReport } from "./report";
 
 const GIST_DESCRIPTION = `e2e-test-${Date.now()}`;
 const GIST_CONTENT = `Hello from integration test!\nTimestamp: ${new Date().toISOString()}`;
-const RECORDING_PATH = "e2e/recording.mp4";
+const RECORDING_PATH = "e2e/recording-gist.mp4";
+
+const result: TestResult = {
+  name: "GitHub Gist — Web to Android",
+  steps: [],
+  recording: RECORDING_PATH,
+  startedAt: new Date(),
+};
+
+function step(name: string): TestStep {
+  const s: TestStep = { name, status: "skip" };
+  result.steps.push(s);
+  return s;
+}
 
 async function main() {
-  console.log("=== E2E: Gist creation + Android verification ===\n");
-
-  // Verify phone is connected
+  const s0 = step("Android device connected");
   const devices = phone.listDevices();
   if (devices.length === 0) {
+    s0.status = "fail";
+    s0.detail = "No Android device found via ADB";
     throw new Error("No Android device connected!");
   }
-  console.log(`Phone connected: ${devices[0]}\n`);
+  s0.status = "pass";
+  s0.detail = `Device: ${devices[0]}`;
 
-  // Start screen mirroring + recording
-  console.log("1. Starting screen mirror & recording...");
+  const s1 = step("Start screen mirror & recording");
   phone.startScreenRecord(RECORDING_PATH);
-  await phone.wait(2000); // let scrcpy initialize
-  console.log(`   Recording to ${RECORDING_PATH}\n`);
+  await phone.wait(2000);
+  s1.status = "pass";
 
-  // --- Step 2: Launch Chrome with real session ---
-  console.log("2. Launching Chrome with your profile...");
+  const s2 = step("Launch Chrome with user session");
+  let t = Date.now();
   await launchChrome();
   const { browser, context } = await getSessionContext();
-  console.log("   Connected to Chrome via CDP.\n");
-
-  // --- Step 3: Create a Gist ---
-  console.log("3. Navigating to gist.github.com...");
   const page = await context.newPage();
+  s2.status = "pass";
+  s2.duration = Date.now() - t;
+
+  const s3 = step("Navigate to gist.github.com");
+  t = Date.now();
   await page.goto("https://gist.github.com/", {
     waitUntil: "domcontentloaded",
     timeout: 15000,
   });
   await page.waitForTimeout(2000);
-
-  // Verify we're logged in
   const createBtn = page.locator(
     'button[type="submit"]:has-text("Create secret gist")'
   );
-  if ((await createBtn.count()) === 0) {
-    throw new Error("Not logged into GitHub — cannot create gist");
-  }
-  console.log("   Logged into GitHub.\n");
+  const loggedIn = (await createBtn.count()) > 0;
+  s3.status = loggedIn ? "pass" : "fail";
+  s3.detail = loggedIn ? "Logged into GitHub" : "Not logged in — cannot create gist";
+  s3.duration = Date.now() - t;
+  if (!loggedIn) throw new Error("Not logged into GitHub");
 
-  console.log("4. Filling in gist form...");
+  const s4 = step("Fill gist form and create");
+  t = Date.now();
   await page.locator('input[name="gist[description]"]').fill(GIST_DESCRIPTION);
-  await page
-    .locator('input[name="gist[contents][][name]"]')
-    .fill("test.md");
-
-  // CodeMirror editor — click into it and type
+  await page.locator('input[name="gist[contents][][name]"]').fill("test.md");
   const cmEditor = page.locator(".CodeMirror").first();
   await cmEditor.click();
   await page.keyboard.type(GIST_CONTENT);
-
-  console.log(`   Description: ${GIST_DESCRIPTION}`);
-  console.log("   File: test.md\n");
-
-  console.log("5. Creating gist...");
   await createBtn.click();
   await page.waitForURL(/gist\.github\.com\//, { timeout: 15000 });
   const gistUrl = page.url();
-  console.log(`   Gist created: ${gistUrl}\n`);
+  s4.status = "pass";
+  s4.detail = gistUrl;
+  s4.duration = Date.now() - t;
 
-  // --- Step 4: Open gist URL on the phone and verify text is visible ---
-  console.log("6. Opening gist URL on phone...");
+  const s5 = step("Verify gist content on phone");
+  t = Date.now();
   phone.openUrl(gistUrl);
-
-  // Wait for the gist content to appear on screen
-  console.log("   Waiting for gist content to appear on screen...");
   const foundContent = await phone.waitForText(
     "Hello from integration test",
     15000
   );
   const screenshotBrowser = "e2e/android-gist-browser.png";
   phone.screenshot(screenshotBrowser);
-  console.log(`   Screenshot: ${screenshotBrowser}`);
-  console.log(
-    foundContent
-      ? "   PASS: Gist content found on phone screen!"
-      : "   FAIL: Gist content NOT found on phone screen"
-  );
+  s5.status = foundContent ? "pass" : "fail";
+  s5.detail = foundContent
+    ? "Gist content found on phone screen"
+    : "Gist content NOT found on phone screen";
+  s5.screenshot = screenshotBrowser;
+  s5.duration = Date.now() - t;
 
-  // Also verify the description is visible
+  const s6 = step("Verify gist description on phone");
   const foundDesc = phone.isTextOnScreen(GIST_DESCRIPTION);
-  console.log(
-    foundDesc
-      ? `   PASS: Description "${GIST_DESCRIPTION}" found on screen!`
-      : `   FAIL: Description not found on screen`
-  );
+  s6.status = foundDesc ? "pass" : "fail";
+  s6.detail = foundDesc
+    ? `"${GIST_DESCRIPTION}" found on screen`
+    : "Description not found on screen";
 
-  // --- Step 5: Open GitHub app and look for the gist ---
-  console.log("\n7. Opening GitHub app...");
-  phone.launchApp("com.github.android");
-  await phone.wait(5000);
-
-  const screenshotApp = "e2e/android-gist-app.png";
-  phone.screenshot(screenshotApp);
-  console.log(`   App screenshot: ${screenshotApp}\n`);
-
-  // Wait a bit more so the recording captures the result
   await phone.wait(3000);
 
-  // Final verdict
-  const allPassed = foundContent && foundDesc;
-  console.log(allPassed ? "\nAll checks PASSED" : "\nSome checks FAILED");
-
-  // --- Cleanup ---
-  console.log("8. Stopping recording & cleaning up...");
+  // Finalize
   phone.stopScreenRecord();
   await phone.wait(1000);
   await page.close();
   await browser.close();
   closeChrome();
 
-  console.log("\n=== Test complete! ===");
-  console.log(`Recording: ${RECORDING_PATH}`);
-  console.log(`Screenshots: ${screenshotBrowser}, ${screenshotApp}`);
+  result.finishedAt = new Date();
+  writeAndOpenReport(result);
+
+  const allPassed = result.steps.every((s) => s.status !== "fail");
+  if (!allPassed) process.exit(1);
 }
 
 main().catch((err) => {
   console.error("Test failed:", err);
   phone.stopScreenRecord();
   closeChrome();
+  result.finishedAt = new Date();
+  result.steps.push({
+    name: "Unexpected error",
+    status: "fail",
+    detail: String(err),
+  });
+  writeAndOpenReport(result);
   process.exit(1);
 });
