@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "test": "tsx e2e/status-test.ts"
+    "test": "tsx e2e/status-test.ts",
+    "test:stagehand": "tsx e2e/status-test-stagehand.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.59.1",
@@ -11,5 +12,9 @@
     "playwright": "^1.59.1",
     "tsx": "^4.21.0",
     "typescript": "^5"
+  },
+  "dependencies": {
+    "@browserbasehq/stagehand": "^3.2.1",
+    "zod": "^4.3.6"
   }
 }

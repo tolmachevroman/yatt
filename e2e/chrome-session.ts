@@ -73,21 +73,28 @@ function cloneProfile(): string {
 
 /**
  * Launches a separate Chrome instance with a cloned profile.
+ * Optionally navigates to a starting URL so tests don't have to fight
+ * with Chrome's new-tab page.
  * Your main Chrome stays running — no restart needed.
  */
-export async function launchChrome(): Promise<void> {
+export async function launchChrome(startUrl?: string): Promise<void> {
   tempProfileDir = cloneProfile();
 
-  chromeProcess = spawn(
-    CHROME_PATH,
-    [
-      `--remote-debugging-port=${DEBUG_PORT}`,
-      `--user-data-dir=${tempProfileDir}`,
-      "--no-first-run",
-      "--no-default-browser-check",
-    ],
-    { stdio: "ignore", detached: true }
-  );
+  const args = [
+    `--remote-debugging-port=${DEBUG_PORT}`,
+    `--user-data-dir=${tempProfileDir}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-session-crashed-bubble",
+    "--disable-features=SessionRestore",
+    "--hide-crash-restore-bubble",
+  ];
+  if (startUrl) args.push(startUrl);
+
+  chromeProcess = spawn(CHROME_PATH, args, {
+    stdio: "ignore",
+    detached: true,
+  });
   chromeProcess.unref();
 
   // Wait for Chrome to be ready
@@ -104,12 +111,20 @@ export async function launchChrome(): Promise<void> {
 }
 
 /**
+ * Returns the CDP WebSocket URL of the launched Chrome instance.
+ */
+export async function getCdpWsUrl(): Promise<string> {
+  const res = await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/version`);
+  const data = (await res.json()) as { webSocketDebuggerUrl: string };
+  return data.webSocketDebuggerUrl;
+}
+
+/**
  * Connects Playwright to the running Chrome instance via CDP.
  */
 export async function connectToChrome(): Promise<Browser> {
-  const res = await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/version`);
-  const data = (await res.json()) as { webSocketDebuggerUrl: string };
-  return chromium.connectOverCDP(data.webSocketDebuggerUrl);
+  const wsUrl = await getCdpWsUrl();
+  return chromium.connectOverCDP(wsUrl);
 }
 
 /**
